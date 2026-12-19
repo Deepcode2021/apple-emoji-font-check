@@ -1,0 +1,27 @@
+name: Check Apple Color Emoji on macOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-font:
+    # GitHub's standard Apple-silicon macOS 26 runner.
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Check out diagnostic script
+        uses: actions/checkout@v4
+
+      - name: Inspect Apple Color Emoji and render a test image
+        run: swift scripts/check_apple_emoji.swift
+
+      - name: Upload diagnostic report and test image
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-emoji-diagnostic
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
