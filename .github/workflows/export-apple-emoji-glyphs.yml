@@ -1,0 +1,26 @@
+name: Export All Apple Color Emoji Glyphs on macOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-glyphs:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: Check out diagnostic script
+        uses: actions/checkout@v4
+
+      - name: Export all Apple Color Emoji glyphs
+        run: swift scripts/export_apple_emoji_glyphs.swift
+
+      - name: Upload Apple Color Emoji glyph dataset
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-emoji-all-glyphs
+          path: output/
+          if-no-files-found: error
+          retention-days: 7

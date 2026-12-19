@@ -16,25 +16,33 @@ Upload the contents of this folder to the repository root. Preserve the paths:
 
 ```text
 .github/workflows/check-apple-emoji.yml
+.github/workflows/export-apple-emoji-glyphs.yml
 scripts/check_apple_emoji.swift
+scripts/export_apple_emoji_glyphs.swift
 README.md
 ```
 
 The `.github` folder may be hidden in Windows File Explorer; enable **View → Show → Hidden items** if needed.
 
-## 3. Run the workflow
+## 3. Run the workflows
 
+### A. Quick Smoke Check
 1. Open the repository on GitHub.
 2. Select **Actions**.
 3. Select **Check Apple Color Emoji on macOS**.
 4. Select **Run workflow**, then confirm **Run workflow**.
-5. Open the completed run and download the `apple-emoji-diagnostic` artifact.
+5. Open the completed run and download the `apple-emoji-diagnostic` artifact (`font-report.txt` and `apple-emoji-smoke-test.png`).
 
-The artifact should contain:
+### B. Full Glyph Export (All Font Glyphs)
+1. In **Actions**, select **Export All Apple Color Emoji Glyphs on macOS**.
+2. Select **Run workflow**, then confirm **Run workflow**.
+3. Download the `apple-emoji-all-glyphs` artifact containing:
 
 ```text
-font-report.txt
-apple-emoji-smoke-test.png
+export-summary.txt
+export-sample-grid.png
+glyph-index.tsv
+glyphs/*.png
 ```
 
 ## 4. Send back the evidence
