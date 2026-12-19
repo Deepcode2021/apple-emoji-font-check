@@ -19,6 +19,7 @@ jobs:
         run: swift scripts/check_apple_emoji.swift
 
       - name: Upload diagnostic report and test image
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: apple-emoji-diagnostic

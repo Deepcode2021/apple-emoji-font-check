@@ -53,25 +53,41 @@ log("APPLE COLOR EMOJI FULL GLYPH EXPORTER")
 log("=====================================")
 log("macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)")
 
+let fontSize: CGFloat = 160.0
 let availableNames = (CTFontManagerCopyAvailablePostScriptNames() as? [String]) ?? []
-guard let postScriptName = availableNames.first(where: {
+let font: CTFont
+if let matchedName = availableNames.first(where: {
     $0.caseInsensitiveCompare("AppleColorEmoji") == .orderedSame
-}) else {
-    fail("AppleColorEmoji PostScript font name was not found in Core Text.")
+}) {
+    font = CTFontCreateWithName(matchedName as CFString, fontSize, nil)
+} else {
+    let directFont = CTFontCreateWithName("AppleColorEmoji" as CFString, fontSize, nil)
+    let directPS = CTFontCopyPostScriptName(directFont) as String
+    if directPS.caseInsensitiveCompare("AppleColorEmoji") == .orderedSame {
+        log("Note: AppleColorEmoji was missing from CTFontManagerCopyAvailablePostScriptNames(), resolved directly.")
+        font = directFont
+    } else {
+        let ttcURL = URL(fileURLWithPath: "/System/Library/Fonts/Apple Color Emoji.ttc")
+        if let descs = CTFontManagerCreateFontDescriptorsFromURL(ttcURL as CFURL) as? [CTFontDescriptor],
+           let firstDesc = descs.first {
+            log("Note: Resolved font from /System/Library/Fonts/Apple Color Emoji.ttc.")
+            font = CTFontCreateWithFontDescriptor(firstDesc, fontSize, nil)
+        } else {
+            fail("AppleColorEmoji font could not be resolved via Core Text.")
+        }
+    }
 }
 
-let fontSize: CGFloat = 160.0
-let font = CTFontCreateWithName(postScriptName as CFString, fontSize, nil)
 let cgFont = CTFontCopyGraphicsFont(font, nil)
 let glyphCount = CTFontGetGlyphCount(font)
 let ascent = CTFontGetAscent(font)
 let descent = CTFontGetDescent(font)
 let versionName = (CTFontCopyName(font, kCTFontVersionNameKey) as String?) ?? "unknown"
-let numericVersion = String(format: "0x%08X", CTFontGetVersion(font))
+let coreTextVersion = String(format: "0x%08X", CTGetCoreTextVersion())
 
 log("PostScript name: \(CTFontCopyPostScriptName(font) as String)")
 log("Version name: \(versionName)")
-log("Core Text numeric version: \(numericVersion)")
+log("CoreText framework version: \(coreTextVersion)")
 log("Font size: \(fontSize) pt | ascent: \(ascent) | descent: \(descent)")
 log("Total glyph slots in font: \(glyphCount)")
 
@@ -90,87 +106,97 @@ var skippedBlankAlpha = 0
 var sampleEntries: [(String, CGImage)] = []
 
 for gid in 0..<glyphCount {
-    var glyph = CGGlyph(gid)
-    var bbox = CGRect.zero
-    CTFontGetBoundingRectsForGlyphs(font, .horizontal, &glyph, &bbox, 1)
+    autoreleasepool {
+        var glyph = CGGlyph(gid)
+        var bbox = CGRect.zero
+        CTFontGetBoundingRectsForGlyphs(font, .horizontal, &glyph, &bbox, 1)
 
-    if bbox.isNull || bbox.isEmpty || bbox.width <= 0.5 || bbox.height <= 0.5 {
-        skippedEmptyBbox += 1
-        continue
-    }
-
-    var advance = CGSize.zero
-    let totalAdvance = CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &advance, 1)
-
-    let needed = Int(ceil(max(bbox.width, bbox.height))) + 24
-    let canvasSize = max(defaultSize, needed)
-    let context: CGContext
-    if canvasSize == defaultSize {
-        context = defaultContext
-    } else {
-        guard let largeCtx = makeBitmapContext(width: canvasSize, height: canvasSize) else {
-            fail("Could not allocate \(canvasSize)x\(canvasSize) context for gid \(gid).")
+        if bbox.isNull || bbox.isEmpty
+            || !bbox.width.isFinite || !bbox.height.isFinite
+            || !bbox.minX.isFinite || !bbox.minY.isFinite
+            || bbox.width <= 0.5 || bbox.height <= 0.5
+            || bbox.width > 4096 || bbox.height > 4096 {
+            skippedEmptyBbox += 1
+            return
         }
-        context = largeCtx
-    }
 
-    context.clear(CGRect(x: 0, y: 0, width: canvasSize, height: canvasSize))
-    var origin = CGPoint(
-        x: (CGFloat(canvasSize) - bbox.width) / 2.0 - bbox.minX,
-        y: (CGFloat(canvasSize) - bbox.height) / 2.0 - bbox.minY
-    )
-    CTFontDrawGlyphs(font, &glyph, &origin, 1, context)
+        var advance = CGSize.zero
+        let totalAdvance = CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &advance, 1)
 
-    // Verify at least one non-transparent pixel was drawn
-    var hasInk = false
-    if let dataPtr = context.data {
-        let byteCount = canvasSize * canvasSize * 4
-        let buffer = dataPtr.bindMemory(to: UInt8.self, capacity: byteCount)
-        var idx = 3
-        while idx < byteCount {
-            if buffer[idx] > 0 {
-                hasInk = true
-                break
+        let needed = Int(ceil(max(bbox.width, bbox.height))) + 24
+        let canvasSize = max(defaultSize, needed)
+        let context: CGContext
+        if canvasSize == defaultSize {
+            context = defaultContext
+        } else {
+            guard let largeCtx = makeBitmapContext(width: canvasSize, height: canvasSize) else {
+                fail("Could not allocate \(canvasSize)x\(canvasSize) context for gid \(gid).")
             }
-            idx += 4
+            context = largeCtx
         }
-    }
-    if !hasInk {
-        skippedBlankAlpha += 1
-        continue
-    }
 
-    guard let cgImage = context.makeImage() else {
-        fail("Failed to create CGImage for gid \(gid).")
-    }
-    let rep = NSBitmapImageRep(cgImage: cgImage)
-    guard let pngData = rep.representation(using: .png, properties: [:]) else {
-        fail("Failed to encode PNG for gid \(gid).")
-    }
+        context.clear(CGRect(x: 0, y: 0, width: canvasSize, height: canvasSize))
+        var origin = CGPoint(
+            x: (CGFloat(canvasSize) - bbox.width) / 2.0 - bbox.minX,
+            y: (CGFloat(canvasSize) - bbox.height) / 2.0 - bbox.minY
+        )
+        CTFontDrawGlyphs(font, &glyph, &origin, 1, context)
 
-    let rawName = (cgFont.name(for: glyph) as String?) ?? String(format: "gid_%05d", gid)
-    var baseName = sanitizeFilename(rawName)
-    if usedFilenames.contains(baseName) {
-        baseName = "\(baseName)__gid\(gid)"
+        // Verify at least one non-transparent pixel was drawn
+        var hasInk = false
+        if let dataPtr = context.data {
+            let byteCount = canvasSize * canvasSize * 4
+            let buffer = dataPtr.bindMemory(to: UInt8.self, capacity: byteCount)
+            var idx = 3
+            while idx < byteCount {
+                if buffer[idx] > 0 {
+                    hasInk = true
+                    break
+                }
+                idx += 4
+            }
+        }
+        if !hasInk {
+            skippedBlankAlpha += 1
+            return
+        }
+
+        guard let cgImage = context.makeImage() else {
+            fail("Failed to create CGImage for gid \(gid).")
+        }
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        guard let pngData = rep.representation(using: .png, properties: [:]) else {
+            fail("Failed to encode PNG for gid \(gid).")
+        }
+
+        let rawName = (cgFont.name(for: glyph) as String?) ?? String(format: "gid_%05ld", gid)
+        var baseName = sanitizeFilename(rawName)
+        if usedFilenames.contains(baseName) {
+            baseName = "\(baseName)__gid\(gid)"
+        }
+        usedFilenames.insert(baseName)
+        let filename = "\(baseName).png"
+
+        let outURL = glyphsDirectory.appendingPathComponent(filename)
+        do {
+            try pngData.write(to: outURL)
+        } catch {
+            fail("Failed writing \(filename): \(error.localizedDescription)")
+        }
+        exportedCount += 1
+
+        if sampleEntries.count < 25 {
+            sampleEntries.append((baseName, cgImage))
+        }
+
+        let metrics = String(
+            format: "%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f",
+            Double(origin.x), Double(origin.y),
+            Double(bbox.minX), Double(bbox.minY), Double(bbox.width), Double(bbox.height), totalAdvance
+        )
+        let line = "\(gid)\t\(rawName)\t\(filename)\t\(canvasSize)\t\(metrics)"
+        indexLines.append(line)
     }
-    usedFilenames.insert(baseName)
-    let filename = "\(baseName).png"
-
-    let outURL = glyphsDirectory.appendingPathComponent(filename)
-    try pngData.write(to: outURL)
-    exportedCount += 1
-
-    if sampleEntries.count < 25 {
-        sampleEntries.append((baseName, cgImage))
-    }
-
-    let line = String(
-        format: "%d\t%@\t%@\t%d\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f",
-        gid, rawName, filename, canvasSize,
-        origin.x, origin.y,
-        bbox.minX, bbox.minY, bbox.width, bbox.height, totalAdvance
-    )
-    indexLines.append(line)
 }
 
 try indexLines.joined(separator: "\n").write(to: indexURL, atomically: true, encoding: .utf8)

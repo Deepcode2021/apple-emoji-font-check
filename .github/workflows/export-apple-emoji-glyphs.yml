@@ -18,6 +18,7 @@ jobs:
         run: swift scripts/export_apple_emoji_glyphs.swift
 
       - name: Upload Apple Color Emoji glyph dataset
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: apple-emoji-all-glyphs
